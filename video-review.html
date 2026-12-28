@@ -1,30 +1,186 @@
-HTML
 <!DOCTYPE html>
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <title>MP4再生テスト</title>
+  <title>学習用MP4復習アプリ（ステップ2）</title>
   <style>
-    body { font-family: sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; }
-    video { width: 100%; margin-top: 16px; background: #000; }
+    body {
+      font-family: sans-serif;
+      max-width: 820px;
+      margin: 24px auto;
+      padding: 0 16px;
+      line-height: 1.6;
+    }
+    .box {
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      padding: 16px;
+      margin-top: 16px;
+      background: #fafafa;
+    }
+    video {
+      width: 100%;
+      max-height: 420px;
+      background: #000;
+      border-radius: 6px;
+      margin-top: 8px;
+    }
+    ul {
+      padding-left: 20px;
+    }
+    li {
+      margin-bottom: 8px;
+    }
+    button.video-btn {
+      background: none;
+      border: none;
+      color: #0969da;
+      text-decoration: underline;
+      cursor: pointer;
+      font-size: 15px;
+      text-align: left;
+      padding: 2px 4px;
+    }
+    .sub-btn {
+      margin-top: 8px;
+      padding: 6px 12px;
+      cursor: pointer;
+    }
+    .muted {
+      color: #666;
+      font-size: 13px;
+    }
   </style>
 </head>
 <body>
-  <h1>MP4再生テスト</h1>
-  <input type="file" id="mp4Input" accept="video/mp4" />
-  <video id="player" controls></video>
+  <h1>学習用MP4復習アプリ</h1>
+
+  <div class="box">
+    <strong>1. 動画を追加（複数選択OK）</strong><br />
+    <input type="file" id="mp4Input" accept="video/mp4" multiple />
+    <div class="muted">※選んだ動画は自動的に「未学習」に登録され、このブラウザに記録されます。</div>
+  </div>
+
+  <div class="box">
+    <strong>再生中の動画：</strong> <span id="currentTitle">まだ選ばれていません</span>
+    <video id="player" controls></video>
+  </div>
+
+  <div class="box">
+    <strong>未学習リスト（<span id="unlearnedCount">0</span>本）</strong>
+    <ul id="unlearnedList"></ul>
+    <button type="button" class="sub-btn" id="clearHistoryBtn">学習記録をリセット</button>
+  </div>
 
   <script>
-    const input = document.getElementById('mp4Input');
-    const player = document.getElementById('player');
+    const STORAGE_KEY = 'mp4_review_app_v1';
 
-    input.addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const url = URL.createObjectURL(file);
-      player.src = url;
-      player.play();
+    const mp4Input = document.getElementById('mp4Input');
+    const player = document.getElementById('player');
+    const currentTitle = document.getElementById('currentTitle');
+    const unlearnedList = document.getElementById('unlearnedList');
+    const unlearnedCount = document.getElementById('unlearnedCount');
+    const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+
+    // 今回セッション中に読み込んだ File オブジェクトを保持（キー：ファイル名）
+    const fileMap = new Map();
+
+    // 保存データ読み込み
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : { videos: {} };
+      } catch (e) {
+        return { videos: {} };
+      }
+    }
+
+    // 保存データ書き込み
+    function saveState(state) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    let state = loadState();
+
+    // 画面描画
+    function render() {
+      const entries = Object.entries(state.videos).filter(
+        ([, info]) => info.status === 'unlearned'
+      );
+
+      unlearnedCount.textContent = entries.length;
+      unlearnedList.innerHTML = '';
+
+      if (entries.length === 0) {
+        const li = document.createElement('li');
+        li.className = 'muted';
+        li.textContent = '未学習の動画はありません。上のボタンからMP4を選んでください。';
+        unlearnedList.appendChild(li);
+        return;
+      }
+
+      entries.forEach(([fileName]) => {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'video-btn';
+        btn.textContent = fileName;
+
+        const statusNote = document.createElement('span');
+        statusNote.className = 'muted';
+        if (fileMap.has(fileName)) {
+          statusNote.textContent = ' [再生可能]';
+        } else {
+          statusNote.textContent = ' [ファイル再選択が必要]';
+        }
+
+        btn.addEventListener('click', () => {
+          const file = fileMap.get(fileName);
+          if (!file) {
+            alert('ブラウザの仕様上、ページを開き直したときは上の「ファイルを選択」から該当のMP4を選び直してください。');
+            return;
+          }
+          if (player.src && player.src.startsWith('blob:')) {
+            URL.revokeObjectURL(player.src);
+          }
+          player.src = URL.createObjectURL(file);
+          currentTitle.textContent = fileName;
+          player.play();
+        });
+
+        li.appendChild(btn);
+        li.appendChild(statusNote);
+        unlearnedList.appendChild(li);
+      });
+    }
+
+    // MP4選択時の処理（すべて「未学習」へ）
+    mp4Input.addEventListener('change', (e) => {
+      const files = Array.from(e.target.files || []);
+      files.forEach((file) => {
+        fileMap.set(file.name, file);
+        if (!state.videos[file.name]) {
+          state.videos[file.name] = {
+            status: 'unlearned',
+            nextReviewAt: null,
+            lastChoice: null
+          };
+        }
+      });
+      saveState(state);
+      render();
+      mp4Input.value = '';
     });
+
+    // 記録リセット
+    clearHistoryBtn.addEventListener('click', () => {
+      if (!confirm('保存されている学習記録をすべて削除しますか？')) return;
+      state = { videos: {} };
+      saveState(state);
+      render();
+    });
+
+    render();
   </script>
 </body>
 </html>
